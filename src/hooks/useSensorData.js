@@ -19,7 +19,7 @@ function generateMockReadings(cropId) {
 }
 
 function generateStats(readings) {
-  if (!readings.length) return null;
+  if (!readings || !readings.length) return null;
   const last = readings[readings.length - 1];
   return {
     temperature: { value: last.temperature, unit: '°C', status: last.temperature > 30 ? 'critical' : last.temperature > 25 ? 'warning' : 'optimal' },
@@ -41,13 +41,63 @@ export function useSensorData(cropId, pollInterval = 30000) {
     try {
       setLoading(true);
       const res = await getReadings(cropId);
-      const data = res.data?.readings || res.data || [];
-      setReadings(data);
-      setStats(generateStats(data));
-      setUsingMock(false);
-      setError(null);
-    } catch {
-      // Backend not connected; keep using mock data
+
+      // Nuestro backend n8n devuelve { success: true, data: [...] }
+      const rawData = res.data?.data || res.data || [];
+
+      if (rawData.length > 0) {
+        // --- TRADUCTOR DE SQLITE A REACT ---
+        const timeline = {};
+
+        rawData.forEach(row => {
+          // Ajustamos el timestamp de SQLite para que JS lo lea como UTC
+          const dateStr = (row.timestamp || "").replace(' ', 'T') + 'Z';
+          const d = new Date(dateStr);
+          if (isNaN(d.getTime())) return;
+
+          // Agrupamos por minuto (YYYY-MM-DDTHH:MM)
+          const timeKey = d.toISOString().substring(0, 16);
+
+          if (!timeline[timeKey]) {
+            timeline[timeKey] = {
+              timestamp: d.toISOString(),
+              label: `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`,
+              temperature: 0,
+              humidity: 0,
+              soilMoisture: 0,
+              light: 0
+            };
+          }
+
+          // Inyectamos el valor al paquete correspondiente
+          if (timeline[timeKey][row.sensor_type] !== undefined) {
+            timeline[timeKey][row.sensor_type] = row.value;
+          }
+        });
+
+        // Convertimos a array y ordenamos del más viejo al más nuevo
+        let formattedData = Object.values(timeline).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+        // Rellenamos "huecos" por si un sensor no mandó dato en ese minuto
+        for (let i = 1; i < formattedData.length; i++) {
+          if (formattedData[i].temperature === 0) formattedData[i].temperature = formattedData[i - 1].temperature;
+          if (formattedData[i].humidity === 0) formattedData[i].humidity = formattedData[i - 1].humidity;
+          if (formattedData[i].soilMoisture === 0) formattedData[i].soilMoisture = formattedData[i - 1].soilMoisture;
+          if (formattedData[i].light === 0) formattedData[i].light = formattedData[i - 1].light;
+        }
+
+        // Dejamos solo los últimos 24 puntos para no saturar la gráfica
+        formattedData = formattedData.slice(-24);
+
+        setReadings(formattedData);
+        setStats(generateStats(formattedData));
+        setUsingMock(false);
+        setError(null);
+      } else {
+        throw new Error("Base de datos vacía");
+      }
+    } catch (err) {
+      console.error("Usando datos simulados, error al conectar:", err);
       const mock = generateMockReadings(cropId);
       setReadings(mock);
       setStats(generateStats(mock));
@@ -58,25 +108,20 @@ export function useSensorData(cropId, pollInterval = 30000) {
   }, [cropId]);
 
   useEffect(() => {
-    // Compute initial stats from mock
+    // Calculamos estadísticas iniciales
     setStats(generateStats(readings));
 
+    // Llamada inicial a la base de datos
     fetchReadings();
 
+    // Bucle para pedir datos cada 30 segundos
     intervalRef.current = setInterval(() => {
-      if (usingMock) {
-        // Simulate live data update
-        const mock = generateMockReadings(cropId);
-        setReadings(mock);
-        setStats(generateStats(mock));
-      } else {
-        fetchReadings();
-      }
+      fetchReadings();
     }, pollInterval);
 
     return () => clearInterval(intervalRef.current);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cropId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cropId, pollInterval]);
 
   return { readings, stats, loading, error, usingMock };
 }

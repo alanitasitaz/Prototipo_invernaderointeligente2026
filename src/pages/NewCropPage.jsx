@@ -92,17 +92,53 @@ export default function NewCropPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitting(true);
-    await new Promise((r) => setTimeout(r, 800)); // Simulate API call
-    addCrop({
-      name: cropName,
-      species: selectedSpecies?.scientificName || query,
-      location,
-      plantedAt,
-      expectedHarvest,
-      thresholds: { tempMin, tempMax, humidityMin },
-    });
-    setSuccess(true);
-    setTimeout(() => navigate('/dashboard'), 1800);
+
+    try {
+      // Obtenemos el token que el usuario recibió al hacer Login
+      const token = localStorage.getItem('token');
+
+      const response = await fetch('http://localhost:5678/webhook/greenhouse/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}` // <--- LA LLAVE VIP PARA PASAR EL NODO JWT
+        },
+        body: JSON.stringify({
+          name: cropName,
+          location: location,
+          plantation_type: selectedSpecies?.scientificName || query,
+          // METEMOS LAS FECHAS Y LOS UMBRALES JUNTOS EN EL JSON
+          params_json: JSON.stringify({
+            tempMin,
+            tempMax,
+            humidityMin,
+            plantedAt,           // Fecha de siembra
+            expectedHarvest      // Cosecha esperada
+          }),
+        })
+      });
+
+      if (response.ok) {
+        // Actualizamos la pantalla de React
+        addCrop({
+          name: cropName,
+          species: selectedSpecies?.scientificName || query,
+          location,
+          plantedAt,
+          expectedHarvest,
+          thresholds: { tempMin, tempMax, humidityMin },
+        });
+        setSuccess(true);
+        setTimeout(() => navigate('/dashboard'), 1800);
+      } else {
+        alert("El servidor rechazó la petición. ¿Tu sesión expiró?");
+      }
+    } catch (error) {
+      console.error("Fallo la conexión con n8n:", error);
+      alert("Error de conexión. Revisa la consola.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (success) {

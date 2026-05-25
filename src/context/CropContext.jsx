@@ -68,6 +68,20 @@ export function CropProvider({ children }) {
     );
   }, []);
 
+  /**
+   * updateCrop — Actualiza campos arbitrarios de un cultivo.
+   * Equivale a PATCH /crops/:id en el backend.
+   */
+  const updateCrop = useCallback((cropId, fields) => {
+    setCrops((prev) =>
+      prev.map((c) => (c.id === cropId ? { ...c, ...fields } : c))
+    );
+    // Sincronizar activeCrop si es el que se editó
+    setActiveCrop((prev) =>
+      prev?.id === cropId ? { ...prev, ...fields } : prev
+    );
+  }, []);
+
   const removeCrop = useCallback((cropId) => {
     setCrops((prev) => {
       const remaining = prev.filter((c) => c.id !== cropId);
@@ -79,7 +93,7 @@ export function CropProvider({ children }) {
   }, [activeCrop]);
 
   return (
-    <CropContext.Provider value={{ crops, activeCrop, setActiveCrop, addCrop, updateCropStatus, removeCrop }}>
+    <CropContext.Provider value={{ crops, activeCrop, setActiveCrop, addCrop, updateCropStatus, updateCrop, removeCrop }}>
       {children}
     </CropContext.Provider>
   );

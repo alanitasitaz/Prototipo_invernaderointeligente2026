@@ -1,7 +1,12 @@
 import axios from 'axios';
 
-const BASE_URL = 'http://localhost:5678/webhook';
+const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5678/webhook';
 
+// ─── Clave unificada del token en localStorage ───────────────────────────────
+// Todos los módulos deben usar esta misma constante para leer/escribir el JWT.
+export const TOKEN_KEY = 'token';
+
+// ─── Cliente axios central ────────────────────────────────────────────────────
 const api = axios.create({
   baseURL: BASE_URL,
   headers: {
@@ -9,51 +14,42 @@ const api = axios.create({
   },
 });
 
-// Adjuntar JWT token a cada petición
+// Interceptor de petición: adjunta el JWT automáticamente a cada request
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('greenhouse_token');
+  const token = localStorage.getItem(TOKEN_KEY);
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
-// Manejar 401 (No autorizado) globalmente
+// Interceptor de respuesta: si el backend devuelve 401, cierra la sesión
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('greenhouse_token');
-      localStorage.removeItem('greenhouse_user');
+      localStorage.removeItem(TOKEN_KEY);
       window.location.href = '/login';
     }
     return Promise.reject(error);
   }
 );
 
-// ─── RUTAS CONECTADAS A NUESTRO N8N ───────────────────────────────────────────
-// Cambié /auth/login por /login (como está en tu n8n)
-export const login = (data) => api.post('/login', data);
-
-// AÚN NO TENEMOS REGISTRO EN N8N (Lo crearemos después)
+// ─── Autenticación ────────────────────────────────────────────────────────────
+export const login    = (data) => api.post('/login', data);
 export const register = (data) => api.post('/register', data);
 
 // ─── Lecturas de Sensores ─────────────────────────────────────────────────────
-// Cambié para que apunte a nuestro webhook /readings
-export const getReadings = (cropId) => api.get('/readings');
+export const getReadings = (cropId) => api.get('/readings', { params: { cropId } });
 
 // ─── Invernaderos / Cultivos ──────────────────────────────────────────────────
-// AÚN NO TENEMOS BUSCADOR (Usa la data demo del frontend por ahora)
-export const searchCrops = (query) => api.get('/crops/search', { params: { q: query } });
-
-// Cambié /crops por /greenhouses (como está en tu n8n)
-export const getCrops = () => api.get('/greenhouses');
-
-// Cambié /crops por /greenhouse/create (como está en tu n8n)
-export const createCrop = (data) => api.post('/greenhouse/create', data);
+export const searchCrops = (query)  => api.get('/crops/search', { params: { q: query } });
+export const getCrops    = ()       => api.get('/greenhouses');
+export const createCrop  = (data)   => api.post('/greenhouse/create', data);
+export const updateCrop  = (id, data) => api.patch(`/crops/${id}`, data);
+export const deleteCrop  = (id)     => api.delete(`/crops/${id}`);
 
 // ─── AI Chat ──────────────────────────────────────────────────────────────────
-// AÚN NO TENEMOS CHAT IA (Lo conectaremos con Gemini más adelante)
 export const sendChat = (message, cropId) => api.post('/chat', { message, cropId });
 
 export default api;
